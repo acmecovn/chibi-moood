@@ -1,7 +1,9 @@
+import 'dart:io' show File;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -124,6 +126,10 @@ abstract class ThoughtStore {
   Future<void> reset(MoodPack pack, Mood mood);
   String get selectedPackId;
   Future<void> setSelectedPack(String id);
+
+  /// key: 'bg' (ảnh nền) hoặc 'sprite' (ảnh 12 trạng thái).
+  String? getImage(String key);
+  Future<void> setImage(String key, String? path);
 }
 
 String _thoughtKey(MoodPack pack, Mood mood) => 'thought.${pack.id}.${mood.id}';
@@ -150,6 +156,18 @@ class MemoryThoughtStore implements ThoughtStore {
 
   @override
   Future<void> setSelectedPack(String id) async => _packId = id;
+
+  @override
+  String? getImage(String key) => _data['image.$key'];
+
+  @override
+  Future<void> setImage(String key, String? path) async {
+    if (path == null) {
+      _data.remove('image.$key');
+    } else {
+      _data['image.$key'] = path;
+    }
+  }
 }
 
 class PrefsThoughtStore implements ThoughtStore {
@@ -174,6 +192,14 @@ class PrefsThoughtStore implements ThoughtStore {
 
   @override
   Future<void> setSelectedPack(String id) => _prefs.setString(_selectedPackKey, id);
+
+  @override
+  String? getImage(String key) => _prefs.getString('image.$key');
+
+  @override
+  Future<void> setImage(String key, String? path) => path == null
+      ? _prefs.remove('image.$key')
+      : _prefs.setString('image.$key', path);
 }
 
 class ChibiMoodApp extends StatefulWidget {
@@ -221,6 +247,8 @@ class ChibiMoodPage extends StatefulWidget {
 class _ChibiMoodPageState extends State<ChibiMoodPage> {
   late int _packIndex;
   int _moodIndex = 0;
+  String? _bgPath;
+  String? _spritePath;
   final Map<String, Future<ui.Image?>> _spriteCache = {};
 
   @override
@@ -229,16 +257,115 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
     final saved = widget.store.selectedPackId;
     _packIndex = packs.indexWhere((p) => p.id == saved);
     if (_packIndex < 0) _packIndex = 0;
+    _bgPath = widget.store.getImage('bg');
+    _spritePath = widget.store.getImage('sprite');
   }
 
   MoodPack get _pack => packs[_packIndex];
   Mood get _mood => _pack.moods[_moodIndex];
   String get _thought => widget.store.read(_pack, _mood);
 
-  Future<ui.Image?> _sprite(MoodPack pack) => _spriteCache.putIfAbsent(
-        pack.id,
-        () => SpriteSheet.load(pack.spriteAsset),
+  Future<ui.Image?> _sprite(MoodPack pack) {
+    final source = _spritePath ?? pack.spriteAsset;
+    final key = '${pack.id}|$source';
+    return _spriteCache.putIfAbsent(
+      key,
+      () => _spritePath == null
+          ? SpriteSheet.load(pack.spriteAsset)
+          : SpriteSheet.loadFile(_spritePath!),
+    );
+  }
+
+  Future<void> _pickImage({required bool background}) async {
+    Navigator.pop(context);
+    final xFile = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (xFile == null || !mounted) return;
+
+    final key = background ? 'bg' : 'sprite';
+    setState(() {
+      if (background) {
+        _bgPath = xFile.path;
+      } else {
+        _spritePath = xFile.path;
+        _spriteCache.clear();
+      }
+    });
+    await widget.store.setImage(key, xFile.path);
+  }
+
+  Future<void> _resetImages({required bool background}) async {
+    Navigator.pop(context);
+    final key = background ? 'bg' : 'sprite';
+    setState(() {
+      if (background) {
+        _bgPath = null;
+      } else {
+        _spritePath = null;
+        _spriteCache.clear();
+      }
+    });
+    await widget.store.setImage(key, null);
+  }
+
+  void _showImageOptions() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Chọn ảnh', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.wallpaper_outlined),
+              title: const Text('Đổi ảnh nền'),
+              subtitle: const Text('Chọn ảnh từ thư viện'),
+              onTap: () => _pickImage(background: true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.collections_outlined),
+              title: const Text('Đổi ảnh 12 trạng thái'),
+              subtitle: const Text('Ảnh gồm 12 ô, mỗi ô 1 cảm xúc'),
+              onTap: () => _pickImage(background: false),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.restore_outlined),
+              title: const Text('Dùng lại ảnh nền mặc định'),
+              onTap: () => _resetImages(background: true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.restore_outlined),
+              title: const Text('Dùng lại ảnh 12 trạng thái mặc định'),
+              onTap: () => _resetImages(background: false),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _background() {
+    final path = _bgPath;
+    if (path != null) {
+      return Image.file(
+        File(path),
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _assetBackground(),
       );
+    }
+    return _assetBackground();
+  }
+
+  Widget _assetBackground() {
+    return Image.asset(
+      'assets/images/background.png',
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => Container(color: const Color(0xFF1E1B3A)),
+    );
+  }
 
   void _selectPack(int index) {
     setState(() {
@@ -299,6 +426,11 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
         centerTitle: true,
         actions: [
           IconButton(
+            tooltip: 'Đổi ảnh nền / ảnh 12 trạng thái',
+            icon: const Icon(Icons.image_outlined),
+            onPressed: _showImageOptions,
+          ),
+          IconButton(
             tooltip: 'Trạng thái ngẫu nhiên',
             icon: const Icon(Icons.shuffle_rounded),
             onPressed: _randomMood,
@@ -307,13 +439,7 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
       ),
       body: Stack(
         children: [
-          Positioned.fill(
-            child: Image.asset(
-              'assets/images/background.png',
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Container(color: const Color(0xFF1E1B3A)),
-            ),
-          ),
+          Positioned.fill(child: _background()),
           const Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(color: Color(0x1A000000)),
@@ -711,6 +837,18 @@ class SpriteSheet {
       return frame.image;
     } catch (_) {
       return null; // fallback sang chibi vector
+    }
+  }
+
+  /// Ảnh do người dùng chọn trong app (từ thư viện).
+  static Future<ui.Image?> loadFile(String path) async {
+    try {
+      final bytes = await File(path).readAsBytes();
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      return frame.image;
+    } catch (_) {
+      return null;
     }
   }
 }

@@ -10,6 +10,7 @@ App Flutter: chọn 1 trong 12 trạng thái khuôn mặt, có dòng trạng th�
 - **Nhiều pack**: mỗi pack 12 cảm xúc, chọn bằng chip "Bộ trạng thái". Chữ sửa ở mỗi pack độc lập.
 - **Chibi từ sprite sheet**: 1 ảnh gồm 12 ô (4 cột x 3 hàng), cắt bằng `drawImageRect`. Nếu ảnh lỗi sẽ tự fallback sang chibi vẽ bằng `CustomPaint`.
 - **Nền ảnh + widget trong suốt**: `Stack` gồm ảnh nền, lớp phủ mờ, rồi UI bán trong suốt lên trên.
+- **Chọn ảnh ngay trong app**: nút hình ảnh trên thanh công cụ → "Đổi ảnh nền" hoặc "Đổi ảnh 12 trạng thái" (chọn từ thư viện). Đường dẫn ảnh được lưu vào SharedPreferences, có nút dùng lại ảnh mặc định. Dùng `image_picker`.
 
 ## Chạy app
 
@@ -43,7 +44,7 @@ flutter test
 - `Mood`, `MoodPack`: dữ liệu cảm xúc và pack.
 - `ThoughtStore` / `PrefsThoughtStore` / `MemoryThoughtStore`: lưu chữ đã sửa.
 - `_ThoughtCloud` + `_CloudPainter`: box mây, chạm để sửa.
-- `SpriteSheet` + `_SpriteChibiPainter`: tải/cắt sprite sheet.
+- `SpriteSheet` + `_SpriteChibiPainter`: tải/cắt sprite sheet (asset hoặc ảnh do người dùng chọn).
 - `_ChibiPainter`: chibi vector dự phòng khi thiếu ảnh.
 
 ## Test
