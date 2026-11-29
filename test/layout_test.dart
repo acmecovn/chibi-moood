@@ -31,7 +31,12 @@ void main() {
 
       // Box mây nằm hoàn toàn phía trên chibi.
       final cloud = tester.getRect(find.text(mood.thought));
-      final chibi = tester.getRect(find.byType(CustomPaint).last);
+      final chibiFinder = find.byWidgetPredicate(
+        (w) => w is CustomPaint &&
+            w.painter?.runtimeType.toString().contains('Chibi') == true,
+      );
+      expect(chibiFinder, findsOneWidget);
+      final chibi = tester.getRect(chibiFinder);
       expect(
         cloud.bottom < chibi.top,
         isTrue,

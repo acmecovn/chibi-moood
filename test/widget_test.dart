@@ -1,9 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show CustomPaint, Key, TextField;
 
 import 'package:chibi_mood/main.dart';
 
 void main() {
-  testWidgets('hiện dòng trạng thái và 12 nút chọn cảm xúc', (tester) async {
+  testWidgets('hiện dòng trạng thái và đổi được cảm xúc', (tester) async {
     await tester.pumpWidget(const ChibiMoodApp());
 
     expect(find.text('Trạng thái: Vui vẻ'), findsOneWidget);
@@ -18,5 +19,41 @@ void main() {
 
     expect(find.text('Trạng thái: Buồn bã'), findsOneWidget);
     expect(find.text('2/12'), findsOneWidget);
+  });
+
+  testWidgets('chibi dùng ảnh sprite sheet khi asset có sẵn', (tester) async {
+    await tester.pumpWidget(const ChibiMoodApp());
+    // Decode ảnh cần event loop thật trong môi trường test.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump();
+
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is CustomPaint &&
+            w.painter?.runtimeType.toString().contains('SpriteChibi') == true,
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('sửa chữ trong mây và chuyển pack vẫn giữ nội dung', (tester) async {
+    await tester.pumpWidget(const ChibiMoodApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('thought_cloud')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Chữ đã sửa');
+    await tester.tap(find.text('Lưu'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Chữ đã sửa'), findsOneWidget);
+
+    await tester.tap(find.text('Dễ thương'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trạng thái: Hí hửng'), findsOneWidget);
+
+    await tester.tap(find.text('Cơ bản'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chữ đã sửa'), findsOneWidget);
   });
 }

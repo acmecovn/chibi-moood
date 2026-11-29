@@ -1,12 +1,15 @@
 # Chibi 12 cảm xúc
 
-App Flutter nhỏ: chọn 1 trong 12 trạng thái khuôn mặt của chibi.
+App Flutter: chọn 1 trong 12 trạng thái khuôn mặt, có dòng trạng thái ở đầu, box mây suy nghĩ và ảnh nền.
 
-- **Dòng trạng thái** nằm ngay đầu màn hình (emoji + tên cảm xúc + số thứ tự `n/12`).
-- **Box mây suy nghĩ** nằm phía trên đầu chibi: chữ tự wrap, box tự giãn chiều cao nên hiện đủ chữ, không cắt và không che mặt chibi.
-- **Chibi** vẽ hoàn toàn bằng `CustomPaint` (không cần ảnh/assets), mỗi cảm xúc có mắt, mày, miệng và phụ kiện riêng.
-- 12 nút chọn cảm xúc + nút **Ngẫu nhiên**, bấm là chuyển ngay.
-- Giao diện cuộn được, hiển thị tốt trên màn hình Android nhỏ (đã test ở 320dp).
+## Tính năng
+
+- **Dòng trạng thái** đầu màn hình: emoji + tên cảm xúc + `n/12`.
+- **Box mây suy nghĩ** nằm trên đầu chibi: chữ tự wrap, box tự giãn chiều cao → hiện đủ chữ, không cắt, không che mặt. **Chạm vào mây để sửa chữ**, bấm Lưu, có nút "Đặt lại mặc định".
+- Nội dung đã sửa lưu bằng **SharedPreferences**, key `thought.<pack_id>.<mood_id>`; pack đang chọn cũng được nhớ (`selected_pack`).
+- **Nhiều pack**: mỗi pack 12 cảm xúc, chọn bằng chip "Bộ trạng thái". Chữ sửa ở mỗi pack độc lập.
+- **Chibi từ sprite sheet**: 1 ảnh gồm 12 ô (4 cột x 3 hàng), cắt bằng `drawImageRect`. Nếu ảnh lỗi sẽ tự fallback sang chibi vẽ bằng `CustomPaint`.
+- **Nền ảnh + widget trong suốt**: `Stack` gồm ảnh nền, lớp phủ mờ, rồi UI bán trong suốt lên trên.
 
 ## Chạy app
 
@@ -15,7 +18,7 @@ Cần Flutter SDK và Android SDK (`ANDROID_HOME` / `sdk.dir` trong `android/loc
 ```bash
 cd chibi_mood
 flutter pub get
-flutter run          # hoặc: flutter build apk --debug
+flutter run          # hoặc flutter build apk --release
 ```
 
 Kiểm tra:
@@ -25,8 +28,25 @@ flutter analyze
 flutter test
 ```
 
-## Cấu trúc
+## Thay ảnh / thêm pack
 
-- `lib/main.dart`: toàn bộ UI, dữ liệu 12 cảm xúc, `CustomPainter` cho mây và chibi.
-- `test/widget_test.dart`: kiểm tra đổi trạng thái.
-- `test/layout_test.dart`: kiểm tra 12 trạng thái ở 320dp (chữ đủ, mây không che mặt, không tràn layout).
+- Ảnh placeholder nằm trong `assets/images/`:
+  - `background.png` — ảnh nền (720x1280).
+  - `chibi_sheet_basic.png`, `chibi_sheet_cute.png` — mỗi ảnh 1024x768 = 12 ô 256x256, nền trong suốt.
+- Muốn đổi artwork: ghi đè 3 file đó (cùng tên/kích thước), hoặc đổi đường dẫn trong `MoodPack.spriteAsset`. Không cần sửa code vẽ.
+- Muốn thêm pack: thêm 1 phần tử vào danh sách `packs` trong `lib/main.dart` với `id`, `name`, `spriteAsset`, `columns`, `rows`, `moods`.
+- Nếu ảnh có số cột/hàng khác 4x3, đổi `columns`/`rows` trong `MoodPack` cho khớp; `spriteIndex` của mỗi mood là ô từ 0 đến 11 (từ trái sang phải, trên xuống dưới).
+- Muốn tạo lại ảnh placeholder: `python3 tools/generate_placeholders.py`.
+
+## Cấu trúc chính (`lib/main.dart`)
+
+- `Mood`, `MoodPack`: dữ liệu cảm xúc và pack.
+- `ThoughtStore` / `PrefsThoughtStore` / `MemoryThoughtStore`: lưu chữ đã sửa.
+- `_ThoughtCloud` + `_CloudPainter`: box mây, chạm để sửa.
+- `SpriteSheet` + `_SpriteChibiPainter`: tải/cắt sprite sheet.
+- `_ChibiPainter`: chibi vector dự phòng khi thiếu ảnh.
+
+## Test
+
+- `test/widget_test.dart`: đổi trạng thái, sửa chữ + đổi pack vẫn giữ chữ, kiểm tra sprite painter được dùng.
+- `test/layout_test.dart`: 12 trạng thái ở 320dp — chữ đủ, mây không chồng lên chibi, không tràn layout.

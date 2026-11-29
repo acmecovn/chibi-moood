@@ -1,16 +1,24 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-void main() => runApp(const ChibiMoodApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  runApp(ChibiMoodApp(store: PrefsThoughtStore(prefs)));
+}
 
-/// Một trạng thái cảm xúc của chibi.
+/// Một trạng thái cảm xúc. [spriteIndex] là ô tương ứng trong ảnh 12 trạng thái.
 class Mood {
   final String id;
   final String name;
   final String emoji;
   final String thought;
   final Color color;
+  final int spriteIndex;
 
   const Mood({
     required this.id,
@@ -18,98 +26,173 @@ class Mood {
     required this.emoji,
     required this.thought,
     required this.color,
+    required this.spriteIndex,
   });
 }
 
-const List<Mood> moods = [
-  Mood(
-    id: 'happy',
-    name: 'Vui vẻ',
-    emoji: '😄',
-    thought: 'Hôm nay trời đẹp quá, mình lại được khen nên tim đang nhảy múa nè! Cười mãi không tắt được luôn 😆',
-    color: Color(0xFFF59E0B),
+/// Một pack gồm 12 trạng thái + ảnh sprite sheet của pack đó.
+class MoodPack {
+  final String id;
+  final String name;
+  final String spriteAsset;
+  final int columns;
+  final int rows;
+  final List<Mood> moods;
+
+  const MoodPack({
+    required this.id,
+    required this.name,
+    required this.spriteAsset,
+    required this.columns,
+    required this.rows,
+    required this.moods,
+  });
+}
+
+const List<Mood> _baseMoods = [
+  Mood(id: 'happy', name: 'Vui vẻ', emoji: '😄', color: Color(0xFFF59E0B), spriteIndex: 0,
+      thought: 'Hôm nay trời đẹp quá, mình lại được khen nên tim đang nhảy múa nè! Cười mãi không tắt được luôn 😆'),
+  Mood(id: 'sad', name: 'Buồn bã', emoji: '😢', color: Color(0xFF3B82F6), spriteIndex: 1,
+      thought: 'Hôm nay mình hơi buồn... có ai đó nhớ mình không nhỉ? Có lẽ một cái ôm là đủ rồi.'),
+  Mood(id: 'angry', name: 'Tức giận', emoji: '😠', color: Color(0xFFEF4444), spriteIndex: 2,
+      thought: 'Ủa, ai làm rơi mất cái bánh của mình thế? Mình đang bực lắm đó, phải tìm ra ngay!'),
+  Mood(id: 'surprised', name: 'Ngạc nhiên', emoji: '😲', color: Color(0xFF8B5CF6), spriteIndex: 3,
+      thought: 'Không thể tin được! Bạn vừa tặng mình quà thật à? Mình sửng sốt luôn rồi này!'),
+  Mood(id: 'thinking', name: 'Suy nghĩ', emoji: '🤔', color: Color(0xFF0D9488), spriteIndex: 4,
+      thought: 'Hmm... chiều nay nên vẽ tiếp hay đi dạo? Để mình tính thêm chút nữa rồi quyết định nha.'),
+  Mood(id: 'sleepy', name: 'Buồn ngủ', emoji: '😴', color: Color(0xFF6366F1), spriteIndex: 5,
+      thought: 'Zzz... mắt mình nặng quá rồi. Cho mình chợp mắt năm phút thôi, đừng đánh thức mình nhé...'),
+  Mood(id: 'bored', name: 'Chán nản', emoji: '😑', color: Color(0xFF64748B), spriteIndex: 6,
+      thought: 'Chẳng có gì mới cả... mình đang ngóng một điều bất ngờ, nhưng chờ mãi vẫn chưa tới.'),
+  Mood(id: 'love', name: 'Phải lòng', emoji: '😍', color: Color(0xFFEC4899), spriteIndex: 7,
+      thought: 'Từ lúc gặp bạn, tim mình cứ thổn thức không thôi. Mình thích bạn nhiều lắm, thật sự đó!'),
+  Mood(id: 'scared', name: 'Sợ hãi', emoji: '😨', color: Color(0xFFA16207), spriteIndex: 8,
+      thought: 'Úi trời, vừa rồi có tiếng động lạ trong góc nhà... mình hơi run rồi, ở đây với mình nhé!'),
+  Mood(id: 'confused', name: 'Bối rối', emoji: '😵‍💫', color: Color(0xFFF97316), spriteIndex: 9,
+      thought: 'Khoan đã, mình là ai, đang ở đâu, tại sao lại có đến 12 cái mặt thế này nhỉ? Đầu mình xoay rồi!'),
+  Mood(id: 'proud', name: 'Tự hào', emoji: '😎', color: Color(0xFF16A34A), spriteIndex: 10,
+      thought: 'Xong rồi! Mình vừa hoàn thành đúng 12 trạng thái cảm xúc, quá là tuyệt vời phải không?'),
+  Mood(id: 'laughing', name: 'Bật cười', emoji: '🤣', color: Color(0xFF84CC16), spriteIndex: 11,
+      thought: 'Hahaha! Trò đùa của bạn hài hước quá, mình không nhịn được nữa rồi. Cười đến trào nước mắt luôn!'),
+];
+
+const List<String> _cuteNames = [
+  'Hí hửng', 'Ủa...', 'Grr gừ', 'Ối trời', 'Hmm hmm', 'Ngủ nướng',
+  'Hơi chán', 'Thích quá', 'E sợ', 'Xoay xoay', 'Tuyệt vời', 'Cười khúc khích',
+];
+
+final List<Mood> _cuteMoods = List.generate(_baseMoods.length, (i) {
+  final base = _baseMoods[i];
+  return Mood(
+    id: 'cute_${base.id}',
+    name: _cuteNames[i],
+    emoji: base.emoji,
+    color: base.color,
+    thought: '${_cuteNames[i]} nè! Đây là nội dung riêng của bộ "Dễ thương", bạn có thể chạm vào mây để sửa lại.',
+    spriteIndex: i,
+  );
+});
+
+/// Thêm pack mới chỉ cần thêm 1 phần tử vào danh sách này.
+final List<MoodPack> packs = [
+  MoodPack(
+    id: 'basic',
+    name: 'Cơ bản',
+    spriteAsset: 'assets/images/chibi_sheet_basic.png',
+    columns: 4,
+    rows: 3,
+    moods: _baseMoods,
   ),
-  Mood(
-    id: 'sad',
-    name: 'Buồn bã',
-    emoji: '😢',
-    thought: 'Hôm nay mình hơi buồn... có ai đó nhớ mình không nhỉ? Có lẽ một cái ôm là đủ rồi.',
-    color: Color(0xFF3B82F6),
-  ),
-  Mood(
-    id: 'angry',
-    name: 'Tức giận',
-    emoji: '😠',
-    thought: 'Ủa, ai làm rơi mất cái bánh của mình thế? Mình đang bực lắm đó, phải tìm ra ngay!',
-    color: Color(0xFFEF4444),
-  ),
-  Mood(
-    id: 'surprised',
-    name: 'Ngạc nhiên',
-    emoji: '😲',
-    thought: 'Không thể tin được! Bạn vừa tặng mình quà thật à? Mình sửng sốt luôn rồi này!',
-    color: Color(0xFF8B5CF6),
-  ),
-  Mood(
-    id: 'thinking',
-    name: 'Suy nghĩ',
-    emoji: '🤔',
-    thought: 'Hmm... chiều nay nên vẽ tiếp hay đi dạo? Để mình tính thêm chút nữa rồi quyết định nha.',
-    color: Color(0xFF0D9488),
-  ),
-  Mood(
-    id: 'sleepy',
-    name: 'Buồn ngủ',
-    emoji: '😴',
-    thought: 'Zzz... mắt mình nặng quá rồi. Cho mình chợp mắt năm phút thôi, đừng đánh thức mình nhé...',
-    color: Color(0xFF6366F1),
-  ),
-  Mood(
-    id: 'bored',
-    name: 'Chán nản',
-    emoji: '😑',
-    thought: 'Chẳng có gì mới cả... mình đang ngóng một điều bất ngờ, nhưng chờ mãi vẫn chưa tới.',
-    color: Color(0xFF64748B),
-  ),
-  Mood(
-    id: 'love',
-    name: 'Phải lòng',
-    emoji: '😍',
-    thought: 'Từ lúc gặp bạn, tim mình cứ thổn thức không thôi. Mình thích bạn nhiều lắm, thật sự đó!',
-    color: Color(0xFFEC4899),
-  ),
-  Mood(
-    id: 'scared',
-    name: 'Sợ hãi',
-    emoji: '😨',
-    thought: 'Úi trời, vừa rồi có tiếng động lạ trong góc nhà... mình hơi run rồi, ở đây với mình nhé!',
-    color: Color(0xFFA16207),
-  ),
-  Mood(
-    id: 'confused',
-    name: 'Bối rối',
-    emoji: '😵‍💫',
-    thought: 'Khoan đã, mình là ai, đang ở đâu, tại sao lại có đến 12 cái mặt thế này nhỉ? Đầu mình xoay rồi!',
-    color: Color(0xFFF97316),
-  ),
-  Mood(
-    id: 'proud',
-    name: 'Tự hào',
-    emoji: '😎',
-    thought: 'Xong rồi! Mình vừa hoàn thành đúng 12 trạng thái cảm xúc, quá là tuyệt vời phải không?',
-    color: Color(0xFF16A34A),
-  ),
-  Mood(
-    id: 'laughing',
-    name: 'Bật cười',
-    emoji: '🤣',
-    thought: 'Hahaha! Trò đùa của bạn hài hước quá, mình không nhịn được nữa rồi. Cười đến trào nước mắt luôn!',
-    color: Color(0xFF84CC16),
+  MoodPack(
+    id: 'cute',
+    name: 'Dễ thương',
+    spriteAsset: 'assets/images/chibi_sheet_cute.png',
+    columns: 4,
+    rows: 3,
+    moods: _cuteMoods,
   ),
 ];
 
-class ChibiMoodApp extends StatelessWidget {
-  const ChibiMoodApp({super.key});
+/// Giữ tên cũ để test và code khác dễ dùng.
+final List<Mood> moods = _baseMoods;
+
+/// Lưu nội dung mây đã sửa. SharedPreferences khi chạy app,
+/// bản bộ nhớ dùng cho test/khi chưa khởi tạo plugin.
+abstract class ThoughtStore {
+  String read(MoodPack pack, Mood mood);
+  Future<void> write(MoodPack pack, Mood mood, String text);
+  Future<void> reset(MoodPack pack, Mood mood);
+  String get selectedPackId;
+  Future<void> setSelectedPack(String id);
+}
+
+String _thoughtKey(MoodPack pack, Mood mood) => 'thought.${pack.id}.${mood.id}';
+
+class MemoryThoughtStore implements ThoughtStore {
+  final Map<String, String> _data = {};
+  String _packId = packs.first.id;
+
+  @override
+  String read(MoodPack pack, Mood mood) => _data[_thoughtKey(pack, mood)] ?? mood.thought;
+
+  @override
+  Future<void> write(MoodPack pack, Mood mood, String text) async {
+    _data[_thoughtKey(pack, mood)] = text;
+  }
+
+  @override
+  Future<void> reset(MoodPack pack, Mood mood) async {
+    _data.remove(_thoughtKey(pack, mood));
+  }
+
+  @override
+  String get selectedPackId => _packId;
+
+  @override
+  Future<void> setSelectedPack(String id) async => _packId = id;
+}
+
+class PrefsThoughtStore implements ThoughtStore {
+  final SharedPreferences _prefs;
+
+  PrefsThoughtStore(this._prefs);
+
+  static const _selectedPackKey = 'selected_pack';
+
+  @override
+  String read(MoodPack pack, Mood mood) => _prefs.getString(_thoughtKey(pack, mood)) ?? mood.thought;
+
+  @override
+  Future<void> write(MoodPack pack, Mood mood, String text) =>
+      _prefs.setString(_thoughtKey(pack, mood), text);
+
+  @override
+  Future<void> reset(MoodPack pack, Mood mood) => _prefs.remove(_thoughtKey(pack, mood));
+
+  @override
+  String get selectedPackId => _prefs.getString(_selectedPackKey) ?? packs.first.id;
+
+  @override
+  Future<void> setSelectedPack(String id) => _prefs.setString(_selectedPackKey, id);
+}
+
+class ChibiMoodApp extends StatefulWidget {
+  final ThoughtStore? store;
+
+  const ChibiMoodApp({super.key, this.store});
+
+  @override
+  State<ChibiMoodApp> createState() => _ChibiMoodAppState();
+}
+
+class _ChibiMoodAppState extends State<ChibiMoodApp> {
+  late final ThoughtStore _store;
+
+  @override
+  void initState() {
+    super.initState();
+    _store = widget.store ?? MemoryThoughtStore();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -121,35 +204,98 @@ class ChibiMoodApp extends StatelessWidget {
         useMaterial3: true,
         fontFamily: 'Roboto',
       ),
-      home: const ChibiMoodPage(),
+      home: ChibiMoodPage(store: _store),
     );
   }
 }
 
 class ChibiMoodPage extends StatefulWidget {
-  const ChibiMoodPage({super.key});
+  final ThoughtStore store;
+
+  const ChibiMoodPage({super.key, required this.store});
 
   @override
   State<ChibiMoodPage> createState() => _ChibiMoodPageState();
 }
 
 class _ChibiMoodPageState extends State<ChibiMoodPage> {
-  int _index = 0;
+  late int _packIndex;
+  int _moodIndex = 0;
+  final Map<String, Future<ui.Image?>> _spriteCache = {};
+
+  @override
+  void initState() {
+    super.initState();
+    final saved = widget.store.selectedPackId;
+    _packIndex = packs.indexWhere((p) => p.id == saved);
+    if (_packIndex < 0) _packIndex = 0;
+  }
+
+  MoodPack get _pack => packs[_packIndex];
+  Mood get _mood => _pack.moods[_moodIndex];
+  String get _thought => widget.store.read(_pack, _mood);
+
+  Future<ui.Image?> _sprite(MoodPack pack) => _spriteCache.putIfAbsent(
+        pack.id,
+        () => SpriteSheet.load(pack.spriteAsset),
+      );
+
+  void _selectPack(int index) {
+    setState(() {
+      _packIndex = index;
+      _moodIndex = 0;
+    });
+    widget.store.setSelectedPack(packs[index].id);
+  }
 
   void _randomMood() {
     final random = math.Random();
-    var next = random.nextInt(moods.length);
-    if (next == _index) next = (next + 1) % moods.length;
-    setState(() => _index = next);
+    var next = random.nextInt(_pack.moods.length);
+    if (next == _moodIndex) next = (next + 1) % _pack.moods.length;
+    setState(() => _moodIndex = next);
+  }
+
+  Future<void> _editThought(Mood mood) async {
+    final result = await showDialog<String?>(
+      context: context,
+      builder: (_) => _EditThoughtDialog(
+        mood: mood,
+        initial: widget.store.read(_pack, mood),
+      ),
+    );
+
+    if (result != null && mounted) {
+      final text = result.trim();
+      if (text.isEmpty) {
+        await widget.store.reset(_pack, mood);
+      } else {
+        await widget.store.write(_pack, mood, text);
+      }
+      setState(() {});
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final mood = moods[_index];
+    final mood = _mood;
+    final pack = _pack;
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: const Text('Chibi 12 cảm xúc'),
+        backgroundColor: Colors.black.withValues(alpha: 0.28),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        iconTheme: const IconThemeData(color: Colors.white),
+        title: const Text(
+          'Chibi 12 cảm xúc',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            shadows: [Shadow(color: Colors.black45, blurRadius: 4)],
+          ),
+        ),
         centerTitle: true,
         actions: [
           IconButton(
@@ -159,61 +305,81 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
           ),
         ],
       ),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _statusLine(mood),
-                  const SizedBox(height: 18),
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 520),
-                      child: Column(
-                        children: [
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 280),
-                            switchInCurve: Curves.easeOutBack,
-                            child: _ThoughtCloud(
-                              key: ValueKey('cloud_${mood.id}'),
-                              text: mood.thought,
-                              color: mood.color,
-                            ),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: Image.asset(
+              'assets/images/background.png',
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => Container(color: const Color(0xFF1E1B3A)),
+            ),
+          ),
+          const Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: Color(0x1A000000)),
+            ),
+          ),
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _statusLine(mood),
+                      const SizedBox(height: 14),
+                      _packPicker(),
+                      const SizedBox(height: 14),
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 520),
+                          child: Column(
+                            children: [
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 280),
+                                switchInCurve: Curves.easeOutBack,
+                                child: _ThoughtCloud(
+                                  key: ValueKey('cloud_${pack.id}_${mood.id}'),
+                                  text: _thought,
+                                  color: mood.color,
+                                  onEdit: () => _editThought(mood),
+                                ),
+                              ),
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 280),
+                                switchInCurve: Curves.easeOutBack,
+                                child: _Chibi(
+                                  key: ValueKey('chibi_${pack.id}_${mood.id}'),
+                                  mood: mood,
+                                  pack: pack,
+                                  spriteFuture: _sprite(pack),
+                                ),
+                              ),
+                            ],
                           ),
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 280),
-                            switchInCurve: Curves.easeOutBack,
-                            child: _Chibi(
-                              key: ValueKey('chibi_${mood.id}'),
-                              mood: mood,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 16),
+                      _moodPicker(),
+                    ],
                   ),
-                  const SizedBox(height: 16),
-                  _moodPicker(),
-                ],
-              ),
-            );
-          },
-        ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  /// Dòng trạng thái nằm ngay đầu màn hình.
   Widget _statusLine(Mood mood) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: mood.color.withValues(alpha: 0.14),
+        color: Colors.white.withValues(alpha: 0.88),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: mood.color.withValues(alpha: 0.55), width: 1.5),
+        border: Border.all(color: mood.color.withValues(alpha: 0.65), width: 1.5),
       ),
       child: Row(
         children: [
@@ -222,31 +388,45 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
           Expanded(
             child: Text(
               'Trạng thái: ${mood.name}',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: mood.color,
-              ),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: mood.color),
               overflow: TextOverflow.ellipsis,
             ),
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: mood.color,
-              borderRadius: BorderRadius.circular(20),
-            ),
+            decoration: BoxDecoration(color: mood.color, borderRadius: BorderRadius.circular(20)),
             child: Text(
-              '${_index + 1}/12',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
+              '${_moodIndex + 1}/12',
+              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _packPicker() {
+    return Column(
+      children: [
+        const Text(
+          'Bộ trạng thái',
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white70),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            for (var i = 0; i < packs.length; i++)
+              ChoiceChip(
+                label: Text(packs[i].name),
+                avatar: const Icon(Icons.collections_outlined, size: 14),
+                selected: i == _packIndex,
+                onSelected: (_) => _selectPack(i),
+              ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -261,13 +441,14 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
           children: [
             const Text(
               'Chọn trạng thái',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.black54),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white),
             ),
             TextButton.icon(
               onPressed: _randomMood,
               icon: const Icon(Icons.shuffle_rounded, size: 16),
               label: const Text('Ngẫu nhiên'),
               style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -280,16 +461,16 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
           alignment: WrapAlignment.center,
           spacing: 8,
           runSpacing: 8,
-          children: List.generate(moods.length, (i) {
-            final mood = moods[i];
-            final selected = i == _index;
+          children: List.generate(_pack.moods.length, (i) {
+            final mood = _pack.moods[i];
+            final selected = i == _moodIndex;
             return Material(
-              color: selected ? mood.color : Colors.white,
+              color: selected ? mood.color : Colors.white.withValues(alpha: 0.92),
               borderRadius: BorderRadius.circular(20),
               elevation: selected ? 2 : 0.5,
               child: InkWell(
                 borderRadius: BorderRadius.circular(20),
-                onTap: () => setState(() => _index = i),
+                onTap: () => setState(() => _moodIndex = i),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                   child: Row(
@@ -317,33 +498,118 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
   }
 }
 
-/// Box đám mây suy nghĩ: nằm phía trên đầu chibi, tự giãn chiều cao theo chữ
-/// nên chữ luôn hiển thị đủ (không bị cắt) và không bao giờ che mặt chibi.
+/// Dialog sửa chữ. Controller thuộc về dialog nên được dispose đúng lúc.
+class _EditThoughtDialog extends StatefulWidget {
+  final Mood mood;
+  final String initial;
+
+  const _EditThoughtDialog({required this.mood, required this.initial});
+
+  @override
+  State<_EditThoughtDialog> createState() => _EditThoughtDialogState();
+}
+
+class _EditThoughtDialogState extends State<_EditThoughtDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initial);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Sửa chữ · ${widget.mood.name}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _controller,
+              maxLines: 6,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Nội dung trong mây',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => _controller.text = widget.mood.thought,
+                child: const Text('Đặt lại mặc định'),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Hủy'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: const Text('Lưu'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Box mây: tự giãn theo chữ, nằm trên đầu chibi, chạm để sửa nội dung.
 class _ThoughtCloud extends StatelessWidget {
   final String text;
   final Color color;
+  final VoidCallback onEdit;
 
-  const _ThoughtCloud({super.key, required this.text, required this.color});
+  const _ThoughtCloud({
+    super.key,
+    required this.text,
+    required this.color,
+    required this.onEdit,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CustomPaint(
-          painter: _CloudPainter(color),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-            child: Text(
-              text,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 15,
-                height: 1.45,
-                fontWeight: FontWeight.w500,
-                color: Color(0xFF27303F),
+        GestureDetector(
+          key: const Key('thought_cloud'),
+          onTap: onEdit,
+          child: Stack(
+            children: [
+              CustomPaint(
+                painter: _CloudPainter(color),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 18, 42, 18),
+                  child: Text(
+                    text,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      height: 1.45,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFF27303F),
+                    ),
+                  ),
+                ),
               ),
-            ),
+              Positioned(
+                right: 16,
+                bottom: 14,
+                child: Icon(Icons.edit_outlined, size: 16, color: color.withValues(alpha: 0.8)),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 1),
@@ -358,7 +624,6 @@ class _ThoughtCloud extends StatelessWidget {
   }
 }
 
-/// Vẽ khung mây bằng một path duy nhất (không có đường viền bên trong).
 class _CloudPainter extends CustomPainter {
   final Color color;
 
@@ -409,7 +674,6 @@ class _CloudPainter extends CustomPainter {
   bool shouldRepaint(covariant _CloudPainter oldDelegate) => oldDelegate.color != color;
 }
 
-/// Hai chấm tròn nhỏ nối mây với đầu chibi (kiểu bong bóng suy nghĩ).
 class _ThoughtDotsPainter extends CustomPainter {
   final Color color;
 
@@ -418,11 +682,7 @@ class _ThoughtDotsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     void dot(Offset center, double radius) {
-      canvas.drawCircle(
-        center,
-        radius,
-        Paint()..color = Colors.white,
-      );
+      canvas.drawCircle(center, radius, Paint()..color = Colors.white);
       canvas.drawCircle(
         center,
         radius,
@@ -441,11 +701,63 @@ class _ThoughtDotsPainter extends CustomPainter {
   bool shouldRepaint(covariant _ThoughtDotsPainter oldDelegate) => oldDelegate.color != color;
 }
 
-/// Chibi được vẽ bằng CustomPainter nên không cần ảnh/assets.
+/// Tải ảnh sprite sheet 1 lần, chuyển về null nếu thiếu để dùng chibi矢量 fallback.
+class SpriteSheet {
+  static Future<ui.Image?> load(String asset) async {
+    try {
+      final data = await rootBundle.load(asset);
+      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+      final frame = await codec.getNextFrame();
+      return frame.image;
+    } catch (_) {
+      return null; // fallback sang chibi vector
+    }
+  }
+}
+
+class _SpriteChibiPainter extends CustomPainter {
+  final ui.Image image;
+  final int columns;
+  final int rows;
+  final int index;
+
+  const _SpriteChibiPainter({
+    required this.image,
+    required this.columns,
+    required this.rows,
+    required this.index,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cellWidth = image.width / columns;
+    final cellHeight = image.height / rows;
+    final src = Rect.fromLTWH(
+      (index % columns) * cellWidth,
+      (index ~/ columns) * cellHeight,
+      cellWidth,
+      cellHeight,
+    );
+    canvas.drawImageRect(image, src, Offset.zero & size, Paint());
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpriteChibiPainter old) =>
+      old.image != image || old.index != index || old.columns != columns || old.rows != rows;
+}
+
+/// Có ảnh thì cắt từ sprite sheet, chưa có thì vẽ bằng vector.
 class _Chibi extends StatelessWidget {
   final Mood mood;
+  final MoodPack pack;
+  final Future<ui.Image?> spriteFuture;
 
-  const _Chibi({super.key, required this.mood});
+  const _Chibi({
+    super.key,
+    required this.mood,
+    required this.pack,
+    required this.spriteFuture,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -453,19 +765,37 @@ class _Chibi extends StatelessWidget {
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth.isFinite ? constraints.maxWidth : 260.0;
         final width = math.min(260.0, maxWidth);
-        final height = width * 300 / 260;
-        return CustomPaint(
-          size: Size(width, height),
-          painter: _ChibiPainter(mood),
+
+        return FutureBuilder<ui.Image?>(
+          future: spriteFuture,
+          builder: (context, snapshot) {
+            final image = snapshot.data;
+            final height = image == null ? width * 300 / 260 : width;
+            return CustomPaint(
+              size: Size(width, height),
+              painter: image == null
+                  ? _ChibiPainter(mood)
+                  : _SpriteChibiPainter(
+                      image: image,
+                      columns: pack.columns,
+                      rows: pack.rows,
+                      index: mood.spriteIndex,
+                    ),
+            );
+          },
         );
       },
     );
   }
 }
 
+// ---------- Chibi vẽ bằng vector (fallback khi chưa có ảnh) ----------
+
 enum _EyeStyle { open, closedHappy, closedSad, wide, love, half, squint, tiny }
 
 enum _MouthStyle { smile, grin, frown, flat, open, tiny, wavy, sleepy }
+
+enum _BrowStyle { soft, angry, sad, high, thinking, flat }
 
 class _ChibiPainter extends CustomPainter {
   final Mood mood;
@@ -483,7 +813,6 @@ class _ChibiPainter extends CustomPainter {
     canvas.save();
     canvas.scale(size.width / 260, size.height / 300);
 
-    // Bóng dưới chân + áo.
     canvas.drawOval(
       Rect.fromCenter(center: const Offset(130, 286), width: 150, height: 20),
       Paint()..color = Colors.black.withValues(alpha: 0.08),
@@ -491,20 +820,24 @@ class _ChibiPainter extends CustomPainter {
     _fillRRect(canvas, Rect.fromLTWH(58, 202, 144, 82), 34, mood.color.withValues(alpha: 0.32));
     _strokeRRect(canvas, Rect.fromLTWH(58, 202, 144, 82), 34, mood.color, 2.5);
 
-    // Tóc sau + tai.
     canvas.drawCircle(const Offset(130, 126), 82, Paint()..color = _hair);
     for (final x in const [52.0, 208.0]) {
       canvas.drawCircle(Offset(x, 134), 14, Paint()..color = _skin);
-      canvas.drawCircle(Offset(x, 134), 14, Paint()..style = PaintingStyle.stroke..color = _hair..strokeWidth = 2);
+      canvas.drawCircle(
+        Offset(x, 134),
+        14,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..color = _hair
+          ..strokeWidth = 2,
+      );
     }
 
-    // Mặt.
     canvas.drawOval(
       Rect.fromCenter(center: const Offset(130, 132), width: 138, height: 134),
       Paint()..color = _skin,
     );
 
-    // Tóc mái phủ trán (nằm trên trán, không chạm vào mắt).
     final bangs = Path()
       ..moveTo(56, 112)
       ..cubicTo(62, 58, 100, 44, 130, 46)
@@ -525,16 +858,15 @@ class _ChibiPainter extends CustomPainter {
         ..color = Colors.white.withValues(alpha: 0.18),
     );
 
-    final config = _faceConfig(mood.id);
+    final config = _faceConfig(mood.id.replaceFirst('cute_', ''));
     _drawBrows(canvas, config.brow);
     _drawEyes(canvas, config.eye);
     _drawMouth(canvas, config.mouth);
-    _drawExtras(canvas, mood.id);
+    _drawExtras(canvas, mood.id.replaceFirst('cute_', ''));
 
     canvas.restore();
   }
 
-  /// Trả về (kiểu mày, kiểu mắt, kiểu miệng) - dùng tuple tiện gọn.
   ({_BrowStyle brow, _EyeStyle eye, _MouthStyle mouth}) _faceConfig(String id) {
     switch (id) {
       case 'happy':
@@ -643,7 +975,10 @@ class _ChibiPainter extends CustomPainter {
           );
           canvas.drawOval(
             Rect.fromCenter(center: Offset(cx, cy), width: 22, height: 27),
-            Paint()..style = PaintingStyle.stroke..strokeWidth = 2..color = _ink,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2
+              ..color = _ink,
           );
           canvas.drawCircle(Offset(cx, cy + 2), 5.5, Paint()..color = _ink);
           canvas.drawCircle(Offset(cx - 2, cy - 1), 2, Paint()..color = Colors.white);
@@ -732,11 +1067,7 @@ class _ChibiPainter extends CustomPainter {
         );
         break;
       case _MouthStyle.flat:
-        canvas.drawLine(
-          const Offset(cx - 11, cy + 2),
-          const Offset(cx + 11, cy + 2),
-          line,
-        );
+        canvas.drawLine(const Offset(cx - 11, cy + 2), const Offset(cx + 11, cy + 2), line);
         break;
       case _MouthStyle.open:
         canvas.drawOval(
@@ -749,11 +1080,7 @@ class _ChibiPainter extends CustomPainter {
         );
         break;
       case _MouthStyle.tiny:
-        canvas.drawLine(
-          const Offset(cx - 6, cy + 2),
-          const Offset(cx + 6, cy + 2),
-          line,
-        );
+        canvas.drawLine(const Offset(cx - 6, cy + 2), const Offset(cx + 6, cy + 2), line);
         break;
       case _MouthStyle.wavy:
         canvas.drawPath(
@@ -776,7 +1103,6 @@ class _ChibiPainter extends CustomPainter {
   }
 
   void _drawExtras(Canvas canvas, String id) {
-    // Má hồng cho các cảm xúc dễ thương.
     if (const {'happy', 'love', 'proud', 'laughing'}.contains(id)) {
       for (final cx in const [77.0, 183.0]) {
         canvas.drawOval(
@@ -785,20 +1111,14 @@ class _ChibiPainter extends CustomPainter {
         );
       }
     }
-
-    // Nước mắt cho trạng thái buồn / cười ra nước mắt.
     if (id == 'sad' || id == 'laughing') {
       for (final cx in const [98.0, 162.0]) {
         _drop(canvas, Offset(cx, 152), 6, _tear);
       }
     }
-
-    // Giọt mồ hôi cho sợ hãi / bối rối / tức giận.
     if (const {'scared', 'confused', 'angry'}.contains(id)) {
       _drop(canvas, const Offset(196, 100), 8, _tear);
     }
-
-    // Dấu hiệu giận dữ phía trên đầu (không chồng lên mặt).
     if (id == 'angry') {
       final paint = Paint()
         ..style = PaintingStyle.stroke
@@ -808,15 +1128,11 @@ class _ChibiPainter extends CustomPainter {
       canvas.drawLine(const Offset(184, 56), const Offset(200, 72), paint);
       canvas.drawLine(const Offset(200, 56), const Offset(184, 72), paint);
     }
-
-    // Chữ Z z z khi buồn ngủ.
     if (id == 'sleepy') {
       _letter(canvas, 'z', const Offset(192, 92), 18, const Color(0xFF6366F1));
       _letter(canvas, 'z', const Offset(210, 68), 14, const Color(0xFF818CF8));
       _letter(canvas, 'z', const Offset(224, 48), 10, const Color(0xFFA5B4FC));
     }
-
-    // Vòng xoáy khi bối rối.
     if (id == 'confused') {
       final spiral = Path();
       for (var i = 0; i < 60; i++) {
@@ -838,8 +1154,6 @@ class _ChibiPainter extends CustomPainter {
           ..color = const Color(0xFFF97316),
       );
     }
-
-    // Lấp lánh tim/ sao cho "phải lòng" và "tự hào".
     if (id == 'love' || id == 'proud') {
       _heart(canvas, const Offset(196, 78), 11, const Color(0xFFF43F5E));
       _sparkle(canvas, const Offset(58, 80), 8, mood.color);
@@ -867,8 +1181,10 @@ class _ChibiPainter extends CustomPainter {
   void _drop(Canvas canvas, Offset center, double radius, Color color) {
     final path = Path()
       ..moveTo(center.dx, center.dy - radius * 1.5)
-      ..cubicTo(center.dx + radius, center.dy - radius * 0.2, center.dx + radius, center.dy + radius, center.dx, center.dy + radius)
-      ..cubicTo(center.dx - radius, center.dy + radius, center.dx - radius, center.dy - radius * 0.2, center.dx, center.dy - radius * 1.5)
+      ..cubicTo(center.dx + radius, center.dy - radius * 0.2, center.dx + radius,
+          center.dy + radius, center.dx, center.dy + radius)
+      ..cubicTo(center.dx - radius, center.dy + radius, center.dx - radius,
+          center.dy - radius * 0.2, center.dx, center.dy - radius * 1.5)
       ..close();
     canvas.drawPath(path, Paint()..color = color);
   }
@@ -877,16 +1193,10 @@ class _ChibiPainter extends CustomPainter {
     final path = Path();
     final top = center.dy - size * 0.35;
     path.moveTo(center.dx, center.dy + size * 0.85);
-    path.cubicTo(
-      center.dx - size * 1.6, center.dy - size * 0.15,
-      center.dx - size * 0.7, top - size * 0.9,
-      center.dx, top - size * 0.25,
-    );
-    path.cubicTo(
-      center.dx + size * 0.7, top - size * 0.9,
-      center.dx + size * 1.6, center.dy - size * 0.15,
-      center.dx, center.dy + size * 0.85,
-    );
+    path.cubicTo(center.dx - size * 1.6, center.dy - size * 0.15,
+        center.dx - size * 0.7, top - size * 0.9, center.dx, top - size * 0.25);
+    path.cubicTo(center.dx + size * 0.7, top - size * 0.9,
+        center.dx + size * 1.6, center.dy - size * 0.15, center.dx, center.dy + size * 0.85);
     path.close();
     canvas.drawPath(path, Paint()..color = color);
   }
@@ -907,7 +1217,10 @@ class _ChibiPainter extends CustomPainter {
 
   void _letter(Canvas canvas, String text, Offset center, double size, Color color) {
     final painter = TextPainter(
-      text: TextSpan(text: text, style: TextStyle(color: color, fontSize: size, fontWeight: FontWeight.w800)),
+      text: TextSpan(
+        text: text,
+        style: TextStyle(color: color, fontSize: size, fontWeight: FontWeight.w800),
+      ),
       textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
     )..layout();
@@ -917,5 +1230,3 @@ class _ChibiPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ChibiPainter oldDelegate) => oldDelegate.mood.id != mood.id;
 }
-
-enum _BrowStyle { soft, angry, sad, high, thinking, flat }
