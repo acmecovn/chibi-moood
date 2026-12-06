@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
@@ -127,9 +128,12 @@ abstract class ThoughtStore {
   String get selectedPackId;
   Future<void> setSelectedPack(String id);
 
-  /// key: 'bg' (ảnh nền) hoặc 'sprite' (ảnh 12 trạng thái).
+  /// key: `bg` (ảnh nền) hoặc `sprite_<pack_id>` (ảnh 12 trạng thái).
   String? getImage(String key);
   Future<void> setImage(String key, String? path);
+
+  int? getInt(String key);
+  Future<void> setInt(String key, int? value);
 }
 
 String _thoughtKey(MoodPack pack, Mood mood) => 'thought.${pack.id}.${mood.id}';
@@ -168,6 +172,18 @@ class MemoryThoughtStore implements ThoughtStore {
       _data['image.$key'] = path;
     }
   }
+
+  @override
+  int? getInt(String key) => int.tryParse(_data['int.$key'] ?? '');
+
+  @override
+  Future<void> setInt(String key, int? value) async {
+    if (value == null) {
+      _data.remove('int.$key');
+    } else {
+      _data['int.$key'] = '$value';
+    }
+  }
 }
 
 class PrefsThoughtStore implements ThoughtStore {
@@ -200,6 +216,14 @@ class PrefsThoughtStore implements ThoughtStore {
   Future<void> setImage(String key, String? path) => path == null
       ? _prefs.remove('image.$key')
       : _prefs.setString('image.$key', path);
+
+  @override
+  int? getInt(String key) => _prefs.getInt('int.$key');
+
+  @override
+  Future<void> setInt(String key, int? value) => value == null
+      ? _prefs.remove('int.$key')
+      : _prefs.setInt('int.$key', value);
 }
 
 class ChibiMoodApp extends StatefulWidget {
@@ -248,7 +272,8 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
   late int _packIndex;
   int _moodIndex = 0;
   String? _bgPath;
-  String? _spritePath;
+  final Map<String, String?> _spritePaths = {};
+  final Map<String, ({int columns, int rows})> _grids = {};
   final Map<String, Future<ui.Image?>> _spriteCache = {};
 
   @override
@@ -258,53 +283,161 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
     _packIndex = packs.indexWhere((p) => p.id == saved);
     if (_packIndex < 0) _packIndex = 0;
     _bgPath = widget.store.getImage('bg');
-    _spritePath = widget.store.getImage('sprite');
+    for (final pack in packs) {
+      _spritePaths[pack.id] = widget.store.getImage('sprite_${pack.id}');
+      final columns = widget.store.getInt('grid_cols_${pack.id}');
+      final rows = widget.store.getInt('grid_rows_${pack.id}');
+      if (columns != null && rows != null) {
+        _grids[pack.id] = (columns: columns, rows: rows);
+      }
+    }
   }
+
+  ({int columns, int rows}) _gridFor(MoodPack pack) =>
+      _grids[pack.id] ?? (columns: pack.columns, rows: pack.rows);
 
   MoodPack get _pack => packs[_packIndex];
   Mood get _mood => _pack.moods[_moodIndex];
   String get _thought => widget.store.read(_pack, _mood);
 
   Future<ui.Image?> _sprite(MoodPack pack) {
-    final source = _spritePath ?? pack.spriteAsset;
+    final custom = _spritePaths[pack.id];
+    final source = custom ?? pack.spriteAsset;
     final key = '${pack.id}|$source';
     return _spriteCache.putIfAbsent(
       key,
-      () => _spritePath == null
-          ? SpriteSheet.load(pack.spriteAsset)
-          : SpriteSheet.loadFile(_spritePath!),
+      () => custom == null ? SpriteSheet.load(pack.spriteAsset) : SpriteSheet.loadFile(custom),
     );
   }
 
   Future<void> _pickImage({required bool background}) async {
+    final pack = _pack;
     Navigator.pop(context);
-    final xFile = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (xFile == null || !mounted) return;
+    try {
+      final xFile = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: background ? 2160 : null,
+        imageQuality: background ? 90 : null,
+      );
+      if (xFile == null || !mounted) return;
 
-    final key = background ? 'bg' : 'sprite';
-    setState(() {
-      if (background) {
-        _bgPath = xFile.path;
-      } else {
-        _spritePath = xFile.path;
-        _spriteCache.clear();
+      var grid = _gridFor(pack);
+      if (!background) {
+        final picked = await _chooseGrid(grid);
+        if (picked != null) grid = picked;
+        if (!mounted) return;
       }
-    });
-    await widget.store.setImage(key, xFile.path);
+
+      final old = background ? _bgPath : _spritePaths[pack.id];
+      final saved = await _persistPicked(
+        xFile,
+        background ? 'chibi_bg' : 'chibi_sprite_${pack.id}',
+      );
+      await _deleteOldImage(old);
+      if (!mounted) return;
+
+      setState(() {
+        if (background) {
+          _bgPath = saved;
+        } else {
+          _spritePaths[pack.id] = saved;
+          _grids[pack.id] = grid;
+          _spriteCache.removeWhere((key, _) => key.startsWith('${pack.id}|'));
+        }
+      });
+
+      if (background) {
+        await widget.store.setImage('bg', saved);
+      } else {
+        await widget.store.setImage('sprite_${pack.id}', saved);
+        await widget.store.setInt('grid_cols_${pack.id}', grid.columns);
+        await widget.store.setInt('grid_rows_${pack.id}', grid.rows);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Không chọn được ảnh: $error')),
+      );
+    }
   }
 
-  Future<void> _resetImages({required bool background}) async {
+  Future<({int columns, int rows})?> _chooseGrid(({int columns, int rows}) current) {
+    const layouts = [(12, 1), (6, 2), (4, 3), (3, 4), (2, 6), (1, 12)];
+    return showDialog<({int columns, int rows})>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Ảnh chia thành mấy ô?'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              'Chọn lưới khớp với ảnh 12 trạng thái của bạn. Hiện tại: '
+              '${current.columns} cột × ${current.rows} hàng.',
+              style: const TextStyle(fontSize: 13, color: Colors.black54),
+            ),
+          ),
+          for (final layout in layouts)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(
+                ctx,
+                (columns: layout.$1, rows: layout.$2),
+              ),
+              child: Text(
+                '${layout.$1} cột × ${layout.$2} hàng'
+                '${layout.$1 == current.columns && layout.$2 == current.rows ? ' (hiện tại)' : ''}',
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<String> _persistPicked(XFile file, String prefix) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final name = file.name;
+    final dot = name.lastIndexOf('.');
+    final ext = dot >= 0 ? name.substring(dot).toLowerCase() : '.png';
+    final target = File(
+      '${dir.path}/${prefix}_${DateTime.now().millisecondsSinceEpoch}$ext',
+    );
+    await File(file.path).copy(target.path);
+    return target.path;
+  }
+
+  Future<void> _deleteOldImage(String? path) async {
+    if (path == null) return;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      if (!path.startsWith(dir.path)) return;
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (_) {
+      // Không xoá được ảnh cũ cũng không ảnh hưởng app.
+    }
+  }
+
+  Future<void> _resetImages({required bool background, MoodPack? pack}) async {
+    final target = pack ?? _pack;
     Navigator.pop(context);
-    final key = background ? 'bg' : 'sprite';
+    final key = background ? 'bg' : 'sprite_${target.id}';
+    final old = background ? _bgPath : _spritePaths[target.id];
+
     setState(() {
       if (background) {
         _bgPath = null;
       } else {
-        _spritePath = null;
-        _spriteCache.clear();
+        _spritePaths[target.id] = null;
+        _grids.remove(target.id);
+        _spriteCache.removeWhere((cacheKey, _) => cacheKey.startsWith('${target.id}|'));
       }
     });
+
+    await _deleteOldImage(old);
     await widget.store.setImage(key, null);
+    if (!background) {
+      await widget.store.setInt('grid_cols_${target.id}', null);
+      await widget.store.setInt('grid_rows_${target.id}', null);
+    }
   }
 
   void _showImageOptions() {
@@ -322,12 +455,16 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
               leading: const Icon(Icons.wallpaper_outlined),
               title: const Text('Đổi ảnh nền'),
               subtitle: const Text('Chọn ảnh từ thư viện'),
+              trailing: Text(_bgPath == null ? 'Mặc định' : 'Tuỳ chỉnh'),
               onTap: () => _pickImage(background: true),
             ),
             ListTile(
               leading: const Icon(Icons.collections_outlined),
               title: const Text('Đổi ảnh 12 trạng thái'),
-              subtitle: const Text('Ảnh gồm 12 ô, mỗi ô 1 cảm xúc'),
+              subtitle: Text('Ảnh riêng cho pack "${_pack.name}" · 12 ô'),
+              trailing: Text(
+                _spritePaths[_pack.id] == null ? 'Mặc định' : 'Tuỳ chỉnh',
+              ),
               onTap: () => _pickImage(background: false),
             ),
             const Divider(height: 1),
@@ -338,8 +475,8 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
             ),
             ListTile(
               leading: const Icon(Icons.restore_outlined),
-              title: const Text('Dùng lại ảnh 12 trạng thái mặc định'),
-              onTap: () => _resetImages(background: false),
+              title: const Text('Dùng lại ảnh 12 trạng thái của pack này'),
+              onTap: () => _resetImages(background: false, pack: _pack),
             ),
           ],
         ),
@@ -353,6 +490,7 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
       return Image.file(
         File(path),
         fit: BoxFit.cover,
+        cacheWidth: 1600,
         errorBuilder: (_, _, _) => _assetBackground(),
       );
     }
@@ -478,7 +616,7 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
                                 child: _Chibi(
                                   key: ValueKey('chibi_${pack.id}_${mood.id}'),
                                   mood: mood,
-                                  pack: pack,
+                                  grid: _gridFor(pack),
                                   spriteFuture: _sprite(pack),
                                 ),
                               ),
@@ -853,6 +991,24 @@ class SpriteSheet {
   }
 }
 
+/// Tính ô nguồn trong sprite sheet. Tách riêng để dễ test.
+Rect spriteSourceRect({
+  required int imageWidth,
+  required int imageHeight,
+  required int columns,
+  required int rows,
+  required int index,
+}) {
+  final cellWidth = imageWidth / columns;
+  final cellHeight = imageHeight / rows;
+  return Rect.fromLTWH(
+    (index % columns) * cellWidth,
+    (index ~/ columns) * cellHeight,
+    cellWidth,
+    cellHeight,
+  );
+}
+
 class _SpriteChibiPainter extends CustomPainter {
   final ui.Image image;
   final int columns;
@@ -868,15 +1024,29 @@ class _SpriteChibiPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cellWidth = image.width / columns;
-    final cellHeight = image.height / rows;
-    final src = Rect.fromLTWH(
-      (index % columns) * cellWidth,
-      (index ~/ columns) * cellHeight,
-      cellWidth,
-      cellHeight,
+    final src = spriteSourceRect(
+      imageWidth: image.width,
+      imageHeight: image.height,
+      columns: columns,
+      rows: rows,
+      index: index,
     );
-    canvas.drawImageRect(image, src, Offset.zero & size, Paint());
+    // Giữ đúng tỉ lệ ô ảnh, căn giữa thay vì kéo giãn méo hình.
+    final scale = math.min(size.width / src.width, size.height / src.height);
+    final dstWidth = src.width * scale;
+    final dstHeight = src.height * scale;
+    final dst = Rect.fromLTWH(
+      (size.width - dstWidth) / 2,
+      (size.height - dstHeight) / 2,
+      dstWidth,
+      dstHeight,
+    );
+    canvas.drawImageRect(
+      image,
+      src,
+      dst,
+      Paint()..filterQuality = FilterQuality.high,
+    );
   }
 
   @override
@@ -887,13 +1057,13 @@ class _SpriteChibiPainter extends CustomPainter {
 /// Có ảnh thì cắt từ sprite sheet, chưa có thì vẽ bằng vector.
 class _Chibi extends StatelessWidget {
   final Mood mood;
-  final MoodPack pack;
+  final ({int columns, int rows}) grid;
   final Future<ui.Image?> spriteFuture;
 
   const _Chibi({
     super.key,
     required this.mood,
-    required this.pack,
+    required this.grid,
     required this.spriteFuture,
   });
 
@@ -915,8 +1085,8 @@ class _Chibi extends StatelessWidget {
                   ? _ChibiPainter(mood)
                   : _SpriteChibiPainter(
                       image: image,
-                      columns: pack.columns,
-                      rows: pack.rows,
+                      columns: grid.columns,
+                      rows: grid.rows,
                       index: mood.spriteIndex,
                     ),
             );

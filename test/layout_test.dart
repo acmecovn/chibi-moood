@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart' show CustomPaint;
 import 'package:chibi_mood/main.dart';
 
 void main() {
-  testWidgets('12 trạng thái: chữ hiện đủ, mây không che mặt, không tràn layout',
+  testWidgets('cả 2 pack: chữ hiện đủ, mây không che mặt, không tràn layout',
       (tester) async {
     // Màn hình Android nhỏ: 320 x 640 dp.
     tester.view.physicalSize = const Size(960, 1920);
@@ -16,32 +16,37 @@ void main() {
     await tester.pumpWidget(const ChibiMoodApp());
     await tester.pumpAndSettle();
 
-    for (final mood in moods) {
-      final chip = find.text(mood.name).last;
-      await tester.ensureVisible(chip);
+    for (final pack in packs) {
+      final packChip = find.text(pack.name).first;
+      await tester.ensureVisible(packChip);
       await tester.pumpAndSettle();
-      await tester.tap(chip);
+      await tester.tap(packChip);
       await tester.pumpAndSettle();
 
-      // Dòng trạng thái trên đầu.
-      expect(find.text('Trạng thái: ${mood.name}'), findsOneWidget);
+      for (final mood in pack.moods) {
+        final chip = find.text(mood.name).last;
+        await tester.ensureVisible(chip);
+        await tester.pumpAndSettle();
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
 
-      // Toàn bộ nội dung suy nghĩ được giữ lại (không cắt bớt chữ).
-      expect(find.text(mood.thought), findsOneWidget);
+        expect(find.text('Trạng thái: ${mood.name}'), findsOneWidget);
+        expect(find.text(mood.thought), findsOneWidget);
 
-      // Box mây nằm hoàn toàn phía trên chibi.
-      final cloud = tester.getRect(find.text(mood.thought));
-      final chibiFinder = find.byWidgetPredicate(
-        (w) => w is CustomPaint &&
-            w.painter?.runtimeType.toString().contains('Chibi') == true,
-      );
-      expect(chibiFinder, findsOneWidget);
-      final chibi = tester.getRect(chibiFinder);
-      expect(
-        cloud.bottom < chibi.top,
-        isTrue,
-        reason: 'Box mây của "${mood.name}" bị chồng lên đầu chibi',
-      );
+        // Box mây nằm hoàn toàn phía trên chibi.
+        final cloud = tester.getRect(find.text(mood.thought));
+        final chibiFinder = find.byWidgetPredicate(
+          (w) => w is CustomPaint &&
+              w.painter?.runtimeType.toString().contains('Chibi') == true,
+        );
+        expect(chibiFinder, findsOneWidget);
+        final chibi = tester.getRect(chibiFinder);
+        expect(
+          cloud.bottom < chibi.top,
+          isTrue,
+          reason: 'Box mây của "${pack.name}/${mood.name}" bị chồng lên chibi',
+        );
+      }
     }
   });
 }
