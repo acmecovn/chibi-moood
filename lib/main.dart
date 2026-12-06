@@ -310,9 +310,25 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
     );
   }
 
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  void _closeSheet() {
+    if (Navigator.canPop(context)) Navigator.pop(context);
+  }
+
   Future<void> _pickImage({required bool background}) async {
     final pack = _pack;
-    Navigator.pop(context);
+    _closeSheet();
     try {
       final xFile = await ImagePicker().pickImage(
         source: ImageSource.gallery,
@@ -348,17 +364,26 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
 
       if (background) {
         await widget.store.setImage('bg', saved);
+        _toast('Đã cập nhật ảnh nền');
       } else {
         await widget.store.setImage('sprite_${pack.id}', saved);
         await widget.store.setInt('grid_cols_${pack.id}', grid.columns);
         await widget.store.setInt('grid_rows_${pack.id}', grid.rows);
+        _toast('Đã cập nhật ảnh 12 trạng thái cho pack "${pack.name}"');
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Không chọn được ảnh: $error')),
-      );
+      _toast('Không chọn được ảnh: $error');
     }
+  }
+
+  Future<void> _changeGrid(MoodPack pack) async {
+    final picked = await _chooseGrid(_gridFor(pack));
+    if (picked == null || !mounted) return;
+    setState(() => _grids[pack.id] = picked);
+    await widget.store.setInt('grid_cols_${pack.id}', picked.columns);
+    await widget.store.setInt('grid_rows_${pack.id}', picked.rows);
+    _toast('Đã đổi lưới ảnh: ${picked.columns} cột × ${picked.rows} hàng');
   }
 
   Future<({int columns, int rows})?> _chooseGrid(({int columns, int rows}) current) {
@@ -418,7 +443,7 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
 
   Future<void> _resetImages({required bool background, MoodPack? pack}) async {
     final target = pack ?? _pack;
-    Navigator.pop(context);
+    _closeSheet();
     final key = background ? 'bg' : 'sprite_${target.id}';
     final old = background ? _bgPath : _spritePaths[target.id];
 
@@ -438,47 +463,112 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
       await widget.store.setInt('grid_cols_${target.id}', null);
       await widget.store.setInt('grid_rows_${target.id}', null);
     }
+    _toast(
+      background
+          ? 'Đã dùng lại ảnh nền mặc định'
+          : 'Đã dùng lại ảnh 12 trạng thái mặc định của pack "${target.name}"',
+    );
   }
 
-  void _showImageOptions() {
-    showModalBottomSheet(
+  void _showSettings() {
+    final pack = _pack;
+    final grid = _gridFor(pack);
+    final customBg = _bgPath != null;
+    final customSprite = _spritePaths[pack.id] != null;
+
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('Chọn ảnh', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+        ),
+        child: SingleChildScrollView(
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Row(
+                    children: [
+                      Icon(Icons.settings_outlined),
+                      SizedBox(width: 8),
+                      Text(
+                        'Cài đặt',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 8, 20, 4),
+                  child: Text(
+                    'HÌNH ẢNH',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                      color: Colors.black45,
+                    ),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.wallpaper_outlined),
+                  title: const Text('Ảnh nền'),
+                  subtitle: Text(
+                    customBg ? 'Đang dùng ảnh tuỳ chỉnh' : 'Đang dùng ảnh mặc định',
+                  ),
+                  onTap: () => _pickImage(background: true),
+                  trailing: TextButton(
+                    onPressed:
+                        customBg ? () => _resetImages(background: true) : null,
+                    child: const Text('Mặc định'),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.collections_outlined),
+                  title: const Text('Ảnh 12 trạng thái'),
+                  subtitle: Text(
+                    'Pack "${pack.name}" · '
+                    '${customSprite ? 'ảnh tuỳ chỉnh' : 'ảnh mặc định'} · '
+                    'lưới ${grid.columns}×${grid.rows}',
+                  ),
+                  onTap: () => _pickImage(background: false),
+                  trailing: TextButton(
+                    onPressed: customSprite
+                        ? () => _resetImages(background: false, pack: pack)
+                        : null,
+                    child: const Text('Mặc định'),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.grid_view_outlined),
+                  title: const Text('Chỉnh lưới ảnh'),
+                  subtitle: Text(
+                    'Hiện tại: ${grid.columns} cột × ${grid.rows} hàng (12 ô)',
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _changeGrid(pack);
+                  },
+                ),
+                const Divider(height: 1),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 12, 20, 20),
+                  child: Text(
+                    'Ảnh pack cần đúng 12 ô, mỗi ô một cảm xúc, đọc từ trái sang phải '
+                    'rồi xuống hàng. Chạm vào từng dòng để chọn ảnh mới từ thư viện.',
+                    style: TextStyle(fontSize: 12, height: 1.4, color: Colors.black54),
+                  ),
+                ),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.wallpaper_outlined),
-              title: const Text('Đổi ảnh nền'),
-              subtitle: const Text('Chọn ảnh từ thư viện'),
-              trailing: Text(_bgPath == null ? 'Mặc định' : 'Tuỳ chỉnh'),
-              onTap: () => _pickImage(background: true),
-            ),
-            ListTile(
-              leading: const Icon(Icons.collections_outlined),
-              title: const Text('Đổi ảnh 12 trạng thái'),
-              subtitle: Text('Ảnh riêng cho pack "${_pack.name}" · 12 ô'),
-              trailing: Text(
-                _spritePaths[_pack.id] == null ? 'Mặc định' : 'Tuỳ chỉnh',
-              ),
-              onTap: () => _pickImage(background: false),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.restore_outlined),
-              title: const Text('Dùng lại ảnh nền mặc định'),
-              onTap: () => _resetImages(background: true),
-            ),
-            ListTile(
-              leading: const Icon(Icons.restore_outlined),
-              title: const Text('Dùng lại ảnh 12 trạng thái của pack này'),
-              onTap: () => _resetImages(background: false, pack: _pack),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -564,9 +654,9 @@ class _ChibiMoodPageState extends State<ChibiMoodPage> {
         centerTitle: true,
         actions: [
           IconButton(
-            tooltip: 'Đổi ảnh nền / ảnh 12 trạng thái',
-            icon: const Icon(Icons.image_outlined),
-            onPressed: _showImageOptions,
+            tooltip: 'Cài đặt ảnh nền và ảnh 12 trạng thái',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: _showSettings,
           ),
           IconButton(
             tooltip: 'Trạng thái ngẫu nhiên',
@@ -965,7 +1055,7 @@ class _ThoughtDotsPainter extends CustomPainter {
   bool shouldRepaint(covariant _ThoughtDotsPainter oldDelegate) => oldDelegate.color != color;
 }
 
-/// Tải ảnh sprite sheet 1 lần, chuyển về null nếu thiếu để dùng chibi矢量 fallback.
+/// Tải ảnh sprite sheet 1 lần, chuyển về null nếu thiếu để dùng chibi vector fallback.
 class SpriteSheet {
   static Future<ui.Image?> load(String asset) async {
     try {

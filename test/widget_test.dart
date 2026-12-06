@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show CustomPaint, Key, TextField;
+import 'package:material_ui/material_ui.dart' show CustomPaint, Key, ListTile, TextField;
 
 import 'package:chibi_mood/main.dart';
 
@@ -55,5 +55,31 @@ void main() {
     await tester.tap(find.text('Cơ bản'));
     await tester.pumpAndSettle();
     expect(find.text('Chữ đã sửa'), findsOneWidget);
+  });
+
+  testWidgets('nút Cài đặt mở bảng chọn ảnh 12 trạng thái', (tester) async {
+    await tester.pumpWidget(const ChibiMoodApp());
+    await tester.pumpAndSettle();
+
+    // Nút bánh răng thay cho icon hình ảnh cũ.
+    final settingsButton = find.byTooltip('Cài đặt ảnh nền và ảnh 12 trạng thái');
+    expect(settingsButton, findsOneWidget);
+
+    await tester.tap(settingsButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cài đặt'), findsOneWidget);
+    expect(find.text('Ảnh nền'), findsOneWidget);
+    expect(find.text('Ảnh 12 trạng thái'), findsOneWidget);
+    expect(find.text('Chỉnh lưới ảnh'), findsOneWidget);
+
+    final spriteTile = find.text('Ảnh 12 trạng thái');
+    expect(
+      find.descendant(
+        of: find.ancestor(of: spriteTile, matching: find.byType(ListTile)),
+        matching: find.textContaining('4×3'),
+      ),
+      findsOneWidget,
+    );
   });
 }

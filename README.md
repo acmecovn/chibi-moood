@@ -10,8 +10,8 @@ App Flutter: chọn 1 trong 12 trạng thái khuôn mặt, có dòng trạng th�
 - **Nhiều pack**: mỗi pack 12 cảm xúc, chọn bằng chip "Bộ trạng thái". Chữ sửa ở mỗi pack độc lập.
 - **Chibi từ sprite sheet**: 1 ảnh gồm 12 ô, cắt bằng `drawImageRect` và giữ đúng tỉ lệ. Nếu ảnh lỗi sẽ tự fallback sang chibi vẽ bằng `CustomPaint`.
 - **Nền ảnh + widget trong suốt**: `Stack` gồm ảnh nền, lớp phủ mờ, rồi UI bán trong suốt lên trên.
-- **Chọn ảnh ngay trong app**: nút hình ảnh trên thanh công cụ → "Đổi ảnh nền" hoặc "Đổi ảnh 12 trạng thái" (chọn từ thư viện). Ảnh được **copy vào thư mục documents** của app (không phụ thuộc cache), đường dẫn lưu trong SharedPreferences; có nút dùng lại ảnh mặc định. Dùng `image_picker` + `path_provider`.
-- **Ảnh sprite riêng cho từng pack**: sau khi chọn ảnh, app hỏi lưới chia ô (4x3, 3x4, 6x2, 12x1...) và lưu lựa chọn theo pack.
+- **Chọn ảnh ngay trong app**: nút **Cài đặt** (bánh răng) trên thanh công cụ mở bảng cài đặt, hiện trạng thái ảnh nền / ảnh pack, lưới chia ô và nút "Mặc định". Ảnh được **copy vào thư mục documents** của app (không phụ thuộc cache), đường dẫn lưu trong SharedPreferences. Dùng `image_picker` + `path_provider`.
+- **Ảnh sprite riêng cho từng pack**: sau khi chọn ảnh, app hỏi lưới chia ô (4x3, 3x4, 6x2, 12x1...) và lưu lựa chọn theo pack. Có thể chỉnh lại lưới bất cứ lúc nào trong Cài đặt mà không cần chọn lại ảnh.
 
 ## Chạy app
 
@@ -39,6 +39,7 @@ flutter test
 - Muốn thêm pack: thêm 1 phần tử vào danh sách `packs` trong `lib/main.dart` với `id`, `name`, `spriteAsset`, `columns`, `rows`, `moods`.
 - Nếu ảnh có số cột/hàng khác 4x3: chọn lưới ngay trong app sau khi chọn ảnh, hoặc đổi `columns`/`rows` mặc định trong `MoodPack`. `spriteIndex` của mỗi mood là ô từ 0 đến 11 (từ trái sang phải, trên xuống dưới).
 - Muốn tạo lại ảnh placeholder: `python3 tools/generate_placeholders.py`.
+- **Ảnh mẫu cho AI**: `docs/sample_pack_12.png` là một sheet mẫu 4x3 đúng 12 ô (mỗi ô một cảm xúc, không chữ, có đường kẻ mảnh). Dùng ảnh này làm reference cho AI khi tạo pack mới; prompt gợi ý nằm trong `docs/sample_pack_prompt.md`. Sau khi có ảnh mới, mở app → **Cài đặt** → **Ảnh 12 trạng thái** → chọn ảnh và chọn lưới tương ứng.
 
 ## Cấu trúc chính (`lib/main.dart`)
 
